@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import errno
+import json
+import shutil
 import os
 import pty
 import select
@@ -411,7 +413,7 @@ class ErgenPacWindow(Adw.ApplicationWindow):
 
         page.append(
             self._page_hero(
-                "ARCH · FLATHUB",
+                "ARCH · FLATHUB · APPIMAGE",
                 "Software for your system",
                 "Explore configured repositories and Flathub without unsupported partial upgrades.",
             )
@@ -428,6 +430,10 @@ class ErgenPacWindow(Adw.ApplicationWindow):
         self.installed_button.connect("toggled", self._software_mode_changed)
         modes.append(self.explore_button)
         modes.append(self.installed_button)
+        self.images_button = Gtk.ToggleButton(label="AppImages")
+        self.images_button.set_group(self.explore_button)
+        self.images_button.connect("toggled", self._software_mode_changed)
+        modes.append(self.images_button)
         page.append(modes)
 
         self.software_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
@@ -474,6 +480,7 @@ class ErgenPacWindow(Adw.ApplicationWindow):
         installed_scroll.set_child(self.installed_results)
         installed.append(installed_scroll)
         self.software_stack.add_named(installed, "installed")
+        self._build_appimages()
         page.append(self.software_stack)
         return self._scroll_page(page)
 
@@ -828,8 +835,112 @@ class ErgenPacWindow(Adw.ApplicationWindow):
             self._begin_search()
         return False
 
+    def _build_appimages(self):
+        self.images = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        bar = Gtk.Box(spacing=8)
+        self.image_status = Gtk.Label(xalign=0, hexpand=True, wrap=True)
+        bar.append(self.image_status)
+        for label, action in (("Refresh", self._refresh_images), ("Install AppImage", self._choose_image)):
+            button = Gtk.Button(label=label)
+            button.connect("clicked", lambda _, fn=action: fn())
+            bar.append(button)
+        self.images.append(bar)
+        self.image_rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.image_rows.add_css_class("boxed-list")
+        self.images.append(self.image_rows)
+        self.software_stack.add_named(self.images, "appimages")
+
+    def _refresh_images(self):
+        if not self.images.get_sensitive():
+            return
+        self.images.set_sensitive(False)
+        self.image_status.set_label("Loading AppImages…")
+        self._run(["ergenos-appimage", "list", "--json"], self._images_loaded)
+
+    def _images_loaded(self, status, output, error):
+        self.images.set_sensitive(True)
+        self._clear_list(self.image_rows)
+        if status:
+            self.image_status.set_label(error or "Could not load AppImages.")
+            return
+        entries = json.loads(output)
+        online = bool(shutil.which("appimageupdatetool"))
+        self.image_status.set_label(
+            ("Managed AppImages" if entries else "No AppImages installed.")
+            + (" Online updates depend on publisher support." if online else
+               " Install appimageupdatetool for online updates.")
+        )
+        for item in sorted(entries, key=lambda e: e["name"].casefold()):
+            row = Adw.ActionRow(title=item["name"], subtitle=item["path"], use_markup=False)
+            icon = item.get("icon", "")
+            image = (Gtk.Image.new_from_file(icon) if os.path.isfile(icon)
+                     else Gtk.Image.new_from_icon_name("application-x-executable"))
+            image.set_pixel_size(36)
+            row.add_prefix(image)
+            actions = [
+                ("document-open-symbolic", "Update from file", lambda e=item: self._choose_image(e)),
+                ("user-trash-symbolic", "Uninstall", lambda e=item: self._confirm(
+                    "Uninstall " + e["name"] + "?",
+                    "Remove the managed file, launcher and icon. Personal settings will be kept.",
+                    "Uninstall", lambda: self._image_action(["remove", e["id"]]))),
+            ]
+            if online:
+                actions.insert(0, ("software-update-available-symbolic", "Update online",
+                    lambda e=item: self._confirm("Update " + e["name"] + "?",
+                        "Download and install from the update source embedded in this AppImage.",
+                        "Update", lambda: self._image_action(["update", e["id"]]))))
+            for symbol, label, action in actions:
+                button = Gtk.Button(icon_name=symbol, tooltip_text=label, valign=Gtk.Align.CENTER)
+                button.connect("clicked", lambda _, fn=action: fn())
+                row.add_suffix(button)
+            self.image_rows.append(row)
+
+    def _choose_image(self, item=None):
+        dialog = Gtk.FileDialog(title="Select an AppImage")
+        file_filter = Gtk.FileFilter()
+        file_filter.add_suffix("AppImage")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(file_filter)
+        dialog.set_filters(filters)
+
+        def selected(dialog, result):
+            try:
+                path = dialog.open_finish(result).get_path()
+            except GLib.Error as error:
+                if not error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
+                    self._show_result("Cannot open file", str(error))
+                return
+            if not path:
+                self._show_result("Cannot open file", "Select a local AppImage.")
+                return
+            args = ["update", item["id"]] if item else ["import"]
+            self._confirm("Replace " + item["name"] + "?" if item else "Install AppImage?",
+                          path + "\n\nOnly continue if you trust this file.",
+                          "Update" if item else "Install",
+                          lambda: self._image_action([*args, path]))
+
+        dialog.open(self, None, selected)
+
+    def _image_action(self, args):
+        if not self.images.get_sensitive():
+            return
+        self.images.set_sensitive(False)
+        self.image_status.set_label("Applying changes…")
+
+        def finished(status, output, error):
+            self.images.set_sensitive(True)
+            if status:
+                self._show_result("AppImage operation failed", error or output)
+            self._refresh_images()
+
+        self._run(["ergenos-appimage", *args], finished)
+
     def _software_mode_changed(self, button: Gtk.ToggleButton) -> None:
         if not button.get_active():
+            return
+        if button is self.images_button:
+            self.software_stack.set_visible_child_name("appimages")
+            self._refresh_images()
             return
         mode = "installed" if button is self.installed_button else "explore"
         self.software_stack.set_visible_child_name(mode)

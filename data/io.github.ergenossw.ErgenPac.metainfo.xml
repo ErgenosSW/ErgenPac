@@ -19,6 +19,9 @@
     <category>PackageManager</category>
   </categories>
   <releases>
+    <release version="1.1.0" date="2026-12-17">
+      <description><p>Manage AppImages, update from a file or supported online sources, and review Gaming Check recommendations.</p></description>
+    </release>
     <release version="1.0.1" date="2026-10-11">
       <description><p>Refreshes Gaming availability using an isolated package database, reports offline lookup failures and includes the required checkupdates dependency.</p></description>
     </release>

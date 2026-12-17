@@ -12,12 +12,18 @@
   Graphical package manager and system updater for ErgenOS.
 </p>
 
-The current package is **1.0.1-3**, included in ErgenOS 1.3.1.
+ErgenPac **1.1.0** requires ergenos-appimage 0.2.0 or later.
 Native package installation includes a full database refresh and system upgrade.
 Flatpak installation uses its own runtime and does not perform a Pacman upgrade.
 See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ErgenPac separates configured pacman repositories and Flathub results, shows user-facing installed applications, reports live operation progress with download speed, and refreshes package state automatically without blanking the current results. Third-party repositories configured in pacman, including Chaotic-AUR, are searched automatically.
+
+## AppImages
+
+Open **Software > AppImages** and select **Install AppImage**. Import only files you trust. The installer copies the file to `~/Applications`, creates a launcher and uses the embedded icon when available. Select **Refresh** after importing from the file manager.
+
+Use **Update from file** to replace a managed copy. **Update online** requires `appimageupdatetool` and publisher support. Uninstall removes the managed copy, launcher and cached icon. It keeps the original download and personal settings.
 
 ## Features
 

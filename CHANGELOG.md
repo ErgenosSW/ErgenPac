@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-17
+
+- Manage per-user AppImages from Software > AppImages with ergenos-appimage 0.2.0.
+- Install, refresh, replace or uninstall managed files and their launchers.
+- Offer online updates when appimageupdatetool is installed and the publisher provides update metadata.
+
 - Integrate the existing ErgenCTL Gaming Check with the ErgenPac Gaming page.
 - Run diagnostics without privileges before refreshing the package catalog.
 - Highlight optional tools recommended by the diagnostic report and direct
